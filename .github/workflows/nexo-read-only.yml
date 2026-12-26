@@ -1,0 +1,73 @@
+name: Verificação somente leitura do Nexo
+
+on:
+  pull_request:
+    branches: [retencao]
+    types: [opened]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexo-read-only
+  cancel-in-progress: false
+
+jobs:
+  verify-pr:
+    name: Validar leitura com dados fictícios
+    if: github.event_name == 'pull_request' && github.repository == 'micaelpeixoto/nexo-retencao' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        with:
+          node-version: '24'
+      - name: Conferir pacote e testar sem acessar o Firebase
+        shell: bash
+        run: |
+          set -euo pipefail
+          if sha256sum --strict -c worker/SHA256SUMS >/dev/null 2>&1 && \
+             node worker/check-read-only.test.mjs >/dev/null 2>&1; then
+            printf '%s\n' 'Verificação com dados fictícios aprovada.'
+          else
+            printf '%s\n' 'Verificação com dados fictícios interrompida.'
+            exit 1
+          fi
+
+  verify-protected:
+    name: Verificar identidade revogada em produção
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'micaelpeixoto/nexo-retencao' && github.ref == 'refs/heads/retencao' && github.actor == 'micaelpeixoto' && github.run_attempt == '1' && vars.NEXO_RETENTION_ENABLED == 'false' && vars.NEXO_RETENTION_COST_CONFIRMED == 'false'
+    environment: nexo-retention
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        with:
+          node-version: '24'
+      - name: Conferir pacote e provar bloqueio de leitura
+        env:
+          NEXO_RETENTION_ENABLED: ${{ vars.NEXO_RETENTION_ENABLED }}
+          NEXO_RETENTION_COST_CONFIRMED: ${{ vars.NEXO_RETENTION_COST_CONFIRMED }}
+          NEXO_RETENTION_PROJECT: ${{ vars.NEXO_RETENTION_PROJECT }}
+          NEXO_RETENTION_API_KEY: ${{ secrets.NEXO_RETENTION_API_KEY }}
+          NEXO_RETENTION_EMAIL: ${{ secrets.NEXO_RETENTION_EMAIL }}
+          NEXO_RETENTION_PASSWORD: ${{ secrets.NEXO_RETENTION_PASSWORD }}
+          NEXO_RETENTION_WORKER_UID: ${{ secrets.NEXO_RETENTION_WORKER_UID }}
+          NEXO_RETENTION_OWNER_UID: ${{ secrets.NEXO_RETENTION_OWNER_UID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if sha256sum --strict -c worker/SHA256SUMS >/dev/null 2>&1 && \
+             node worker/check-read-only.mjs >/dev/null 2>&1; then
+            printf '%s\n' 'Verificação somente leitura aprovada.'
+          else
+            printf '%s\n' 'Verificação somente leitura interrompida.'
+            exit 1
+          fi

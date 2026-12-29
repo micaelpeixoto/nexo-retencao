@@ -1333,6 +1333,9 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   });
 }
 export {
+  canonicalBackupJson,
+  decodeBackup,
+  encodeBackup,
   connectRetention,
   dailyEnvelope,
   retainDaily,

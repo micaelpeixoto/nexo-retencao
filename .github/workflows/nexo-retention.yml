@@ -1,8 +1,7 @@
-name: Retenção de cópias do Nexo
+name: Simulação supervisionada da retenção Nexo
 
 on:
-  schedule:
-    - cron: '43 8 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -12,9 +11,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  retention:
-    if: github.repository == 'micaelpeixoto/nexo-retencao' && github.ref == 'refs/heads/retencao' && github.run_attempt == '1' && vars.NEXO_RETENTION_ENABLED == 'true' && vars.NEXO_RETENTION_COST_CONFIRMED == 'true'
-    environment: nexo-retention
+  simulation:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'micaelpeixoto/nexo-retencao' && github.ref == 'refs/heads/retencao' && github.actor == 'micaelpeixoto' && github.run_attempt == '1'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -24,27 +22,14 @@ jobs:
       - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
         with:
           node-version: '24'
-      - name: Conferir o pacote revisado
-        run: sha256sum --strict -c worker/SHA256SUMS
-      - name: Validar e aplicar retenção
-        env:
-          NEXO_RETENTION_MODE: spark
-          NEXO_RETENTION_ENABLED: ${{ vars.NEXO_RETENTION_ENABLED }}
-          NEXO_RETENTION_COST_CONFIRMED: ${{ vars.NEXO_RETENTION_COST_CONFIRMED }}
-          NEXO_RETENTION_PROJECT: ${{ vars.NEXO_RETENTION_PROJECT }}
-          NEXO_RETENTION_APP_RESERVE: ${{ vars.NEXO_RETENTION_APP_RESERVE }}
-          NEXO_RETENTION_MARGIN: ${{ vars.NEXO_RETENTION_MARGIN }}
-          NEXO_RETENTION_API_KEY: ${{ secrets.NEXO_RETENTION_API_KEY }}
-          NEXO_RETENTION_EMAIL: ${{ secrets.NEXO_RETENTION_EMAIL }}
-          NEXO_RETENTION_PASSWORD: ${{ secrets.NEXO_RETENTION_PASSWORD }}
-          NEXO_RETENTION_WORKER_UID: ${{ secrets.NEXO_RETENTION_WORKER_UID }}
-          NEXO_RETENTION_OWNER_UID: ${{ secrets.NEXO_RETENTION_OWNER_UID }}
+      - name: Conferir integridade local
+        run: |
+          sha256sum --strict -c worker/SHA256SUMS
+          sha256sum --strict -c worker/SIMULATION_SHA256SUMS
+      - name: Executar uma simulação com dados fictícios e sem rede
         shell: bash
         run: |
           set -euo pipefail
-          if node worker/retention-worker.mjs >/dev/null 2>&1; then
-            printf '%s\n' 'Verificação de retenção concluída.'
-          else
-            printf '%s\n' 'Verificação de retenção interrompida.'
-            exit 1
-          fi
+          state_dir="$(mktemp -d "$RUNNER_TEMP/nexo-simulation.XXXXXX")"
+          node_bin="$(command -v node)"
+          exec sudo -n unshare --net --setuid "$(id -u)" --setgid "$(id -g)" --             /usr/bin/env -i PATH=/usr/bin:/bin "$node_bin" worker/simulation/run.mjs             --fixture success --ledger "$state_dir/quota.db" --init-fixture-ledger
